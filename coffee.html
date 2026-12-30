@@ -381,7 +381,7 @@
   .ir-track::-webkit-scrollbar{display:none}
   .ir-cell{
     flex:0 0 auto;aspect-ratio:1/1;border-radius:12px;background:var(--card);overflow:hidden;
-    display:grid;place-items:center;position:relative;cursor:pointer;
+    display:grid;place-items:center;position:relative;cursor:pointer;align-self:center;
   }
   .ir-cell img{width:100%;height:100%;object-fit:cover;display:block}
   .ir-cell .ext{font-size:9px;color:var(--muted);letter-spacing:.06em}
@@ -1640,7 +1640,7 @@
         </div>
         <div class="head-right">
           <button class="declare" id="updBtn" type="button" hidden>更新</button>
-          <span class="help-ver" id="helpVer">1.8.0</span>
+          <span class="help-ver" id="helpVer">1.8.1</span>
         </div>
       </div>
 
@@ -4826,6 +4826,38 @@
       });
     }
     row.appendChild(track);
+
+    /* 中间那格是全高，左右相邻的格子一格比一格短一点（滑到中间就又变回全高） */
+    function emphasize(){
+      var cells = track.children;
+      if (!cells.length) return;
+      var tr = track.getBoundingClientRect();
+      var mid = tr.left + tr.width / 2;
+      for (var i = 0; i < cells.length; i++) {
+        var c = cells[i], r = c.getBoundingClientRect();
+        if (!r.width) continue;
+        var d = Math.abs((r.left + r.width / 2) - mid) / r.width;
+        var shrink = Math.min(d * 9, 20);
+        c.style.height = Math.round(r.width - shrink) + 'px';
+      }
+    }
+    var raf = 0;
+    function queue(){
+      if (raf) return;
+      raf = requestAnimationFrame(function(){ raf = 0; emphasize(); });
+    }
+    track.addEventListener('scroll', queue, { passive: true });
+    if (window.ResizeObserver) {
+      try {
+        var ro = new ResizeObserver(queue);
+        ro.observe(track);
+        row.__ro = ro;
+      } catch(e){}
+    }
+    queue();
+    setTimeout(queue, 60);
+    setTimeout(queue, 300);
+
     row.addEventListener('click', function(){ openAlbum(key); });
     return row;
   }
@@ -8457,7 +8489,7 @@
     var dots = $('#helpDots');
     HELP_DOTS.forEach(function(t){ dots.appendChild(el('span', null, t)); });
   }
-  var APP_VER = '1.8.0';
+  var APP_VER = '1.8.1';
   function setPane(p){
     Array.prototype.forEach.call(document.querySelectorAll('#htabs .htab'), function(b){
       b.classList.toggle('on', b.getAttribute('data-p') === p);
