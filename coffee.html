@@ -372,16 +372,22 @@
 
   /* 小分组：一排三个 */
   .album-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 12px;max-width:720px}
-  /* 图集顶部：图标、头像、未分组这些分组卡片排成一条叠放，
-     中间那个在最前，左右相邻的一层比一层短，左右滑换下一组 */
-  .gdeck{grid-column:1/-1;padding:0 14px;box-sizing:border-box}
-  .gdeck-clip{position:relative;overflow:hidden}
-  .gdeck-stack{position:relative;aspect-ratio:1/1;margin:0 auto;touch-action:pan-x}
-  .g-layer,.g-front{position:absolute;left:0;right:0;top:0;bottom:0;border-radius:14px;overflow:hidden;background:#F1F1F1}
-  .g-layer img,.g-front img{width:100%;height:100%;object-fit:cover;display:block}
-  .g-layer.lv1{top:13px;bottom:13px;z-index:7}
-  .g-layer.lv2{top:26px;bottom:26px;z-index:5}
-  .g-front{z-index:10;cursor:pointer}
+  /* 图集里的「图标 / 头像」：一排方块，图标一屏 5 个、头像一屏 3 个，多的左右滑 */
+  .img-row{grid-column:1/-1;padding:0 14px;box-sizing:border-box}
+  .ir-track{
+    display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+    -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;touch-action:pan-x;padding:0 0 1px;
+  }
+  .ir-track::-webkit-scrollbar{display:none}
+  .ir-cell{
+    flex:0 0 auto;aspect-ratio:1/1;border-radius:12px;background:var(--card);overflow:hidden;
+    display:grid;place-items:center;position:relative;cursor:pointer;
+  }
+  .ir-cell img{width:100%;height:100%;object-fit:cover;display:block}
+  .ir-cell .ext{font-size:9px;color:var(--muted);letter-spacing:.06em}
+  .img-row.ir-icons .ir-cell{width:calc((100% - 32px)/5)}
+  .img-row.ir-avatars .ir-cell{width:calc((100% - 16px)/3)}
+  .ir-cell.ph{background:#F1F1F1}
   .album{display:flex;flex-direction:column;align-items:center;cursor:pointer;min-width:0;transition:opacity .18s}
   .album.dragging{z-index:5;position:relative;transition:none;will-change:transform;pointer-events:none}
   .album.settling{z-index:5;position:relative}
@@ -1634,7 +1640,7 @@
         </div>
         <div class="head-right">
           <button class="declare" id="updBtn" type="button" hidden>更新</button>
-          <span class="help-ver" id="helpVer">1.7.9</span>
+          <span class="help-ver" id="helpVer">1.8.0</span>
         </div>
       </div>
 
@@ -4467,9 +4473,9 @@
     /* 不放大标题：当前是哪个分类，看顶部那颗胶囊上的字就行 */
     var wrap = el('div', 'album-grid');
     if (imgModeCur() === 'img') {
-      /* 图标、头像各自一条叠放：中间那张是正面，左右相邻的一张比一张短 */
-      wrap.appendChild(deckNode(vSubKey('图标'), 2, 150));
-      wrap.appendChild(deckNode(vSubKey('头像'), 1, 188));
+      /* 图标一排（一屏 5 个）、头像一排（一屏 3 个），多的左右滑 */
+      wrap.appendChild(rowNode(vSubKey('图标'), 'icons'));
+      wrap.appendChild(rowNode(vSubKey('头像'), 'avatars'));
       if (itemsIn('image', UNG).length) wrap.appendChild(albumNode(UNG));
       groupsIn('image').forEach(function(g){
         if (itemsIn('image', g.k).length) wrap.appendChild(albumNode(g.k));
@@ -4786,126 +4792,42 @@
     b.style.maxHeight = (rows * rh) + 'px';
   }
   /* 图集里要摆进叠放的那些分组：图标、头像在前，未分组和自建分组跟在后面 */
-  /* 一个分组一条叠放：中间是正面那张，左右相邻的一张比一张短，左右滑换下一张 */
-  function deckNode(key, sides, wpx){
+  /* 图标 / 头像各是一排方块：每格一张图，多的左右滑；
+     一个图都没有时也摆满格子，中间那格最实、往两边逐渐变淡 */
+  function rowNode(key, kind){
     var list = itemsIn('image', key);
-    var n = list.length, idx = 0, step = 26, wBusy = false, ww = wpx;
-    var node = el('div', 'gdeck');
-    var clip = el('div', 'gdeck-clip');
-    var stack = null;
-
-    function putLayer(s, off){
-      var lv = Math.abs(off);
-      var b = el('div', lv ? ('g-layer lv' + lv) : 'g-front');
-      if (lv) {
-        b.style.transform = 'translate3d(' + (off > 0 ? step * lv : -step * lv) + 'px,0,0)';
-        b.style.opacity = String(lv === 1 ? 0.92 : 0.8);
-      } else {
-        b.addEventListener('click', function(){
-          if (node.__abort && Date.now() - node.__abort < 420) return;
-          openAlbum(key);
-        });
+    var row = el('div', 'img-row ' + (kind === 'icons' ? 'ir-icons' : 'ir-avatars'));
+    var track = el('div', 'ir-track');
+    row.dataset.k = key;
+    var max = kind === 'icons' ? 5 : 3;
+    if (!list.length) {
+      var mid = (max - 1) / 2;
+      for (var i = 0; i < max; i++) {
+        var ph = el('div', 'ir-cell ph');
+        ph.style.opacity = String(Math.max(0.14, 0.86 - Math.abs(i - mid) * 0.3));
+        track.appendChild(ph);
       }
-      if (n) {
-        var it = list[((idx + off) % n + n) % n];
+    } else {
+      list.forEach(function(it){
+        var c = el('div', 'ir-cell');
         if (isImage(it)) {
-          var im = new Image();
-          im.src = urlOf(it);
-          im.alt = '';
-          im.loading = 'lazy';
-          im.decoding = 'async';
-          im.addEventListener('error', function(){ b.innerHTML = ''; b.appendChild(el('span', 'ext', extOf(it))); });
-          b.appendChild(im);
+          var img = new Image();
+          img.src = urlOf(it);
+          img.alt = '';
+          img.loading = 'lazy';
+          img.decoding = 'async';
+          img.addEventListener('error', function(){ c.innerHTML = ''; c.appendChild(el('span', 'ext', extOf(it))); });
+          c.appendChild(img);
         } else {
-          b.appendChild(el('span', 'ext', extOf(it)));
+          c.appendChild(el('span', 'ext', extOf(it)));
         }
-      }
-      s.appendChild(b);
+        c.dataset.id = it.id;
+        track.appendChild(c);
+      });
     }
-    function paint(s){
-      s.innerHTML = '';
-      if (sides > 1) putLayer(s, 2);
-      if (sides > 1) putLayer(s, -2);
-      putLayer(s, 1);
-      putLayer(s, -1);
-      putLayer(s, 0);
-      return s;
-    }
-    function makeStack(){
-      var s2 = el('div', 'gdeck-stack');
-      s2.style.width = ww + 'px';
-      return paint(s2);
-    }
-
-    stack = makeStack();
-    clip.appendChild(stack);
-    node.appendChild(clip);
-
-    /* 左右滑：整叠跟手，松手后旧的一张往一边走、新的一张从另一边同时进来 */
-    var sx = 0, sy = 0, dx = 0, lock = '';
-    stack.addEventListener('touchstart', function(e){
-      var t = e.touches && e.touches[0];
-      if (!t || wBusy || n < 2) return;
-      sx = t.clientX; sy = t.clientY; dx = 0; lock = '';
-      stack.style.transition = 'none';
-    }, { passive: true });
-    stack.addEventListener('touchmove', function(e){
-      var t = e.touches && e.touches[0];
-      if (!t || wBusy || n < 2) return;
-      var mx = t.clientX - sx, my = t.clientY - sy;
-      if (!lock) {
-        if (Math.abs(mx) > 9 && Math.abs(mx) > Math.abs(my) * 1.2) lock = 'x';
-        else if (Math.abs(my) > 9 && Math.abs(my) > Math.abs(mx)) { lock = 'y'; return; }
-        else return;
-      }
-      if (lock !== 'x') return;
-      if (e.cancelable !== false) e.preventDefault();
-      dx = mx;
-      stack.style.transform = 'translate3d(' + mx + 'px,0,0)';
-    }, { passive: false });
-    function finish(cancel){
-      if (lock !== 'x') { lock = ''; dx = 0; stack.style.transition = ''; stack.style.transform = ''; return; }
-      var out = !cancel && Math.abs(dx) > 28;
-      var dir = dx < 0 ? 1 : -1;
-      lock = ''; dx = 0;
-      if (!out || n < 2) {
-        stack.style.transition = 'transform .22s cubic-bezier(.2,.9,.2,1)';
-        stack.style.transform = 'translate3d(0,0,0)';
-        setTimeout(function(){ stack.style.transition = ''; }, 230);
-        return;
-      }
-      wBusy = true;
-      node.__abort = Date.now();
-      idx = (idx + dir + n) % n;
-      var fresh = makeStack();
-      fresh.style.position = 'absolute';
-      fresh.style.left = '0';
-      fresh.style.right = '0';
-      fresh.style.top = '0';
-      fresh.style.zIndex = '8';
-      fresh.style.pointerEvents = 'none';
-      fresh.style.transition = 'none';
-      fresh.style.transform = 'translate3d(' + (-dir * 1.3 * ww) + 'px,0,0)';
-      clip.appendChild(fresh);
-      void fresh.offsetWidth;
-      var ecS = 'cubic-bezier(.22,.72,.24,1)';
-      stack.style.transition = 'transform .26s ' + ecS;
-      fresh.style.transition = 'transform .26s ' + ecS;
-      stack.style.transform = 'translate3d(' + (dir * 1.3 * ww) + 'px,0,0)';
-      fresh.style.transform = 'translate3d(0,0,0)';
-      setTimeout(function(){
-        if (fresh.parentNode) fresh.parentNode.removeChild(fresh);
-        paint(stack);
-        stack.style.transition = 'none';
-        stack.style.transform = 'translate3d(0,0,0)';
-        void stack.offsetWidth;
-        stack.style.transition = '';
-        wBusy = false;
-      }, 290);
-    }
-    stack.addEventListener('touchend', function(){ finish(false); });
-    stack.addEventListener('touchcancel', function(){ finish(true); });
-    return node;
+    row.appendChild(track);
+    row.addEventListener('click', function(){ openAlbum(key); });
+    return row;
   }
 
   function albumNode(key){
@@ -8535,7 +8457,7 @@
     var dots = $('#helpDots');
     HELP_DOTS.forEach(function(t){ dots.appendChild(el('span', null, t)); });
   }
-  var APP_VER = '1.7.9';
+  var APP_VER = '1.8.0';
   function setPane(p){
     Array.prototype.forEach.call(document.querySelectorAll('#htabs .htab'), function(b){
       b.classList.toggle('on', b.getAttribute('data-p') === p);
