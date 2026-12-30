@@ -372,22 +372,21 @@
 
   /* 小分组：一排三个 */
   .album-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 12px;max-width:720px}
-  /* 图集里的「图标 / 头像」：一排方块，图标一屏 5 个、头像一屏 3 个，多的左右滑 */
-  .img-row{grid-column:1/-1;padding:0 14px;box-sizing:border-box}
-  .ir-track{
-    display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
-    -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;touch-action:pan-x;padding:0 0 1px;
-  }
-  .ir-track::-webkit-scrollbar{display:none}
-  .img-row .ir-cell{
-    flex:0 0 auto;aspect-ratio:1/1;border-radius:12px;background:var(--card);overflow:hidden;
-    display:grid;place-items:center;position:relative;cursor:pointer;
-  }
-  .ir-cell img{width:100%;height:100%;object-fit:cover;display:block}
-  .ir-cell .ext{font-size:9px;color:var(--muted);letter-spacing:.06em}
-  .img-row.ir-icons .ir-cell{width:calc((100% - 32px)/5)}
-  .img-row.ir-avatars .ir-cell{width:calc((100% - 16px)/3)}
-  .ir-cell.ph{background:#F1F1F1}
+  /* 图集顶部：图标、头像、未分组这些分组卡片排成一条叠放，
+     中间那个在最前，左右相邻的一层比一层短，左右滑换下一组 */
+  .gdeck{grid-column:1/-1;padding:0 14px;box-sizing:border-box}
+  .gdeck-clip{position:relative;overflow:hidden}
+  .gdeck-stack{position:relative;width:178px;aspect-ratio:1/1;margin:0 auto;touch-action:pan-x}
+  .g-layer,.g-front{position:absolute;left:0;right:0;top:0;bottom:0;border-radius:14px;overflow:hidden;background:#F1F1F1}
+  .g-layer img,.g-front img{width:100%;height:100%;object-fit:cover;display:block}
+  .g-cover{position:absolute;inset:0;display:grid;gap:2px;background:#F1F1F1}
+  .g-cover.n2{grid-template-columns:1fr 1fr}
+  .g-cover.n3{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}
+  .g-cover.n3 > :first-child{grid-row:span 2}
+  .g-cover.n4{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}
+  .g-layer.lv1{top:13px;bottom:13px;z-index:7}
+  .g-layer.lv2{top:26px;bottom:26px;z-index:5}
+  .g-front{z-index:10;cursor:pointer}
   .album{display:flex;flex-direction:column;align-items:center;cursor:pointer;min-width:0;transition:opacity .18s}
   .album.dragging{z-index:5;position:relative;transition:none;will-change:transform;pointer-events:none}
   .album.settling{z-index:5;position:relative}
@@ -1640,7 +1639,7 @@
         </div>
         <div class="head-right">
           <button class="declare" id="updBtn" type="button" hidden>更新</button>
-          <span class="help-ver" id="helpVer">1.7.7</span>
+          <span class="help-ver" id="helpVer">1.7.8</span>
         </div>
       </div>
 
@@ -4473,10 +4472,8 @@
     /* 不放大标题：当前是哪个分类，看顶部那颗胶囊上的字就行 */
     var wrap = el('div', 'album-grid');
     if (imgModeCur() === 'img') {
-      /* 图标一排（一屏 5 个）、头像一排（一屏 3 个），壁纸通栏大卡放最下面 */
-      wrap.appendChild(rowNode(vSubKey('图标'), 'icons'));
-      wrap.appendChild(rowNode(vSubKey('头像'), 'avatars'));
-      if (itemsIn('image', UNG).length) wrap.appendChild(albumNode(UNG));
+      /* 图标 / 头像 / 未分组 / 自建分组统一合成一条叠放，壁纸通栏大卡放最下面 */
+      if (deckGroups().length) wrap.appendChild(deckNode());
       wrap.appendChild(albumNode(vSubKey('壁纸')));
     } else if (itemsIn('image', UNG).length) {
       wrap.appendChild(albumNode(UNG));
@@ -4788,42 +4785,139 @@
     var rows = Math.min(14, Math.max(4, Math.floor(avail / rh)));   /* 最多 14 行，再多就在框里滑 */
     b.style.maxHeight = (rows * rh) + 'px';
   }
-  /* 图标 / 头像并成横向一排方块：每格一张图，多出来的左右滑；
-     一个图都没有时也摆满格子，中间那格最实、往两边逐渐变淡 */
-  function rowNode(key, kind){
-    var list = itemsIn('image', key);
-    var row = el('div', 'img-row ' + (kind === 'icons' ? 'ir-icons' : 'ir-avatars'));
-    var track = el('div', 'ir-track');
-    row.dataset.k = key;
-    var max = kind === 'icons' ? 5 : 3;
-    if (!list.length) {
-      var mid = (max - 1) / 2;
-      for (var i = 0; i < max; i++) {
-        var ph = el('div', 'ir-cell ph');
-        ph.style.opacity = String(Math.max(0.14, 0.86 - Math.abs(i - mid) * 0.3));
-        track.appendChild(ph);
+  /* 图集里要摆进叠放的那些分组：图标、头像在前，未分组和自建分组跟在后面 */
+  function deckGroups(){
+    var out = [vSubKey('图标'), vSubKey('头像')];
+    if (itemsIn('image', UNG).length) out.push(UNG);
+    groupsIn('image').forEach(function(g){ if (itemsIn('image', g.k).length) out.push(g.k); });
+    return out;
+  }
+  /* 一条叠放：中间是当前分组，左右各两层、一层比一层短 */
+  function deckNode(){
+    var keys = deckGroups();
+    var n = keys.length, idx = 0, step = 26, wBusy = false;
+    var node = el('div', 'gdeck');
+    var clip = el('div', 'gdeck-clip');
+    var stack = null;
+
+    function putLayer(s, off){
+      var lv = Math.abs(off);
+      var b = el('div', lv ? ('g-layer lv' + lv) : 'g-front');
+      if (lv) {
+        b.style.transform = 'translate3d(' + (off > 0 ? step * lv : -step * lv) + 'px,0,0)';
+        b.style.opacity = lv === 1 ? '.92' : '.8';
       }
-    } else {
+      var list = itemsIn('image', keys[((idx + off) % n + n) % n]).slice(0, 4);
+      var cov = el('div', 'g-cover n' + (list.length || 1));
       list.forEach(function(it){
-        var c = el('div', 'ir-cell');
+        var c = el('div', 'cell');
         if (isImage(it)) {
-          var img = new Image();
-          img.src = urlOf(it);
-          img.alt = '';
-          img.loading = 'lazy';
-          img.decoding = 'async';
-          img.addEventListener('error', function(){ c.innerHTML = ''; c.appendChild(el('span', 'ext', extOf(it))); });
-          c.appendChild(img);
+          var im = new Image();
+          im.src = urlOf(it);
+          im.alt = '';
+          im.loading = 'lazy';
+          im.decoding = 'async';
+          im.addEventListener('error', function(){ c.innerHTML = ''; c.appendChild(el('span', 'ext', extOf(it))); });
+          c.appendChild(im);
         } else {
           c.appendChild(el('span', 'ext', extOf(it)));
         }
-        c.dataset.id = it.id;
-        track.appendChild(c);
+        cov.appendChild(c);
       });
+      b.appendChild(cov);
+      s.appendChild(b);
     }
-    row.appendChild(track);
-    row.addEventListener('click', function(){ openAlbum(key); });
-    return row;
+    function paint(s){
+      s.innerHTML = '';
+      if (n > 2) putLayer(s, 2);
+      if (n > 2) putLayer(s, -2);
+      if (n > 1) putLayer(s, 1);
+      if (n > 1) putLayer(s, -1);
+      putLayer(s, 0);
+      return s;
+    }
+    function makeStack(){
+      var s2 = el('div', 'gdeck-stack');
+      return paint(s2);
+    }
+    function frontKey(){ return keys[((idx % n) + n) % n]; }
+
+    stack = makeStack();
+    clip.appendChild(stack);
+    node.appendChild(clip);
+
+    stack.addEventListener('click', function(){
+      if (stack.__abort && Date.now() - stack.__abort < 420) return;
+      openAlbum(frontKey());
+    });
+
+    /* 左右滑：整叠跟手，松手后旧的一组往一边走、新的一组从另一边同时进来 */
+    var sx = 0, sy = 0, dx = 0, lock = '', ww = 178;
+    stack.addEventListener('touchstart', function(e){
+      var t = e.touches && e.touches[0];
+      if (!t || wBusy || n < 2) return;
+      sx = t.clientX; sy = t.clientY; dx = 0; lock = '';
+      ww = stack.offsetWidth || 178;
+      stack.style.transition = 'none';
+    }, { passive: true });
+    stack.addEventListener('touchmove', function(e){
+      var t = e.touches && e.touches[0];
+      if (!t || wBusy || n < 2) return;
+      var mx = t.clientX - sx, my = t.clientY - sy;
+      if (!lock) {
+        if (Math.abs(mx) > 9 && Math.abs(mx) > Math.abs(my) * 1.2) lock = 'x';
+        else if (Math.abs(my) > 9 && Math.abs(my) > Math.abs(mx)) { lock = 'y'; return; }
+        else return;
+      }
+      if (lock !== 'x') return;
+      if (e.cancelable !== false) e.preventDefault();
+      dx = mx;
+      stack.style.transform = 'translate3d(' + mx + 'px,0,0)';
+    }, { passive: false });
+    function finish(cancel){
+      if (lock !== 'x') { lock = ''; dx = 0; stack.style.transition = ''; stack.style.transform = ''; return; }
+      var out = !cancel && Math.abs(dx) > 28;
+      var shown = dx;
+      var dir = dx < 0 ? 1 : -1;
+      lock = ''; dx = 0;
+      if (!out || n < 2) {
+        stack.style.transition = 'transform .22s cubic-bezier(.2,.9,.2,1)';
+        stack.style.transform = 'translate3d(0,0,0)';
+        setTimeout(function(){ stack.style.transition = ''; }, 230);
+        return;
+      }
+      wBusy = true;
+      stack.__abort = Date.now();
+      idx = (idx + dir + n) % n;
+      var fresh = makeStack();          /* 新的一组先画好，整份挪到另一侧画面外 */
+      fresh.style.position = 'absolute';
+      fresh.style.left = '0';
+      fresh.style.right = '0';
+      fresh.style.top = '0';
+      fresh.style.zIndex = '8';
+      fresh.style.pointerEvents = 'none';
+      fresh.style.transition = 'none';
+      fresh.style.transform = 'translate3d(' + (-dir * 1.3 * ww) + 'px,0,0)';
+      clip.appendChild(fresh);
+      void fresh.offsetWidth;
+      var ecS = 'cubic-bezier(.22,.72,.24,1)';
+      stack.style.transition = 'transform .26s ' + ecS;
+      fresh.style.transition = 'transform .26s ' + ecS;
+      stack.style.transform = 'translate3d(' + (dir * 1.3 * ww) + 'px,0,0)';
+      fresh.style.transform = 'translate3d(0,0,0)';
+      setTimeout(function(){
+        if (fresh.parentNode) fresh.parentNode.removeChild(fresh);
+        paint(stack);
+        stack.style.transition = 'none';
+        stack.style.transform = 'translate3d(0,0,0)';
+        void stack.offsetWidth;
+        stack.style.transition = '';
+        wBusy = false;
+      }, 290);
+    }
+    stack.addEventListener('touchend', function(){ finish(false); });
+    stack.addEventListener('touchcancel', function(){ finish(true); });
+    return node;
   }
 
   function albumNode(key){
@@ -8453,7 +8547,7 @@
     var dots = $('#helpDots');
     HELP_DOTS.forEach(function(t){ dots.appendChild(el('span', null, t)); });
   }
-  var APP_VER = '1.7.7';
+  var APP_VER = '1.7.8';
   function setPane(p){
     Array.prototype.forEach.call(document.querySelectorAll('#htabs .htab'), function(b){
       b.classList.toggle('on', b.getAttribute('data-p') === p);
