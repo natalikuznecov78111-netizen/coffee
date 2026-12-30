@@ -373,11 +373,12 @@
   /* 小分组：一排三个 */
   .album-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 12px;max-width:720px}
   /* 图集里的「图标 / 头像」：一排方块，图标一屏 5 个、头像一屏 3 个，多的左右滑 */
-  .img-row{
-    grid-column:1/-1;display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+  .img-row{grid-column:1/-1;padding:0 14px;box-sizing:border-box}
+  .ir-track{
+    display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
     -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;touch-action:pan-x;padding:0 0 1px;
   }
-  .img-row::-webkit-scrollbar{display:none}
+  .ir-track::-webkit-scrollbar{display:none}
   .img-row .ir-cell{
     flex:0 0 auto;aspect-ratio:1/1;border-radius:12px;background:var(--card);overflow:hidden;
     display:grid;place-items:center;position:relative;cursor:pointer;
@@ -470,7 +471,7 @@
   .wall-en{font-size:9.5px;color:rgba(255,255,255,.92);letter-spacing:.05em;margin-top:3px;line-height:1.2;
     text-shadow:0 1px 3px rgba(0,0,0,.4)}
   /* 空分组：灰框上不要压黑色渐变，字用灰的 */
-  .album-wall.is-empty .wall-ov{background:none}
+  .album-wall.is-empty .wall-ov{display:none}
   .album-wall.is-empty .wall-nm{color:#ABABAB;text-shadow:none}
   .album-wall.is-empty .wall-en{color:#C8C8C8;text-shadow:none}
   /* 空的时候后面几层一层比一层更淡，越往后越不明显 */
@@ -1639,7 +1640,7 @@
         </div>
         <div class="head-right">
           <button class="declare" id="updBtn" type="button" hidden>更新</button>
-          <span class="help-ver" id="helpVer">1.7.6</span>
+          <span class="help-ver" id="helpVer">1.7.7</span>
         </div>
       </div>
 
@@ -4792,6 +4793,7 @@
   function rowNode(key, kind){
     var list = itemsIn('image', key);
     var row = el('div', 'img-row ' + (kind === 'icons' ? 'ir-icons' : 'ir-avatars'));
+    var track = el('div', 'ir-track');
     row.dataset.k = key;
     var max = kind === 'icons' ? 5 : 3;
     if (!list.length) {
@@ -4799,7 +4801,7 @@
       for (var i = 0; i < max; i++) {
         var ph = el('div', 'ir-cell ph');
         ph.style.opacity = String(Math.max(0.14, 0.86 - Math.abs(i - mid) * 0.3));
-        row.appendChild(ph);
+        track.appendChild(ph);
       }
     } else {
       list.forEach(function(it){
@@ -4816,9 +4818,10 @@
           c.appendChild(el('span', 'ext', extOf(it)));
         }
         c.dataset.id = it.id;
-        row.appendChild(c);
+        track.appendChild(c);
       });
     }
+    row.appendChild(track);
     row.addEventListener('click', function(){ openAlbum(key); });
     return row;
   }
@@ -8450,7 +8453,7 @@
     var dots = $('#helpDots');
     HELP_DOTS.forEach(function(t){ dots.appendChild(el('span', null, t)); });
   }
-  var APP_VER = '1.7.6';
+  var APP_VER = '1.7.7';
   function setPane(p){
     Array.prototype.forEach.call(document.querySelectorAll('#htabs .htab'), function(b){
       b.classList.toggle('on', b.getAttribute('data-p') === p);
